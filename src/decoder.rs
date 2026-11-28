@@ -139,15 +139,134 @@ impl Decoder {
         let data_id = self.manager.insert_coded_id(coded_id);
         self.manager.add_coded_vector(coded_id, data_id);
 
-        //let num_msg = self.params.num_message();
+    self.feed_after_mapping(coded_id, data_id, true)
+    }
+
+    /// Allocate a fresh data id for caller-managed resident payloads.
+    pub fn alloc_data_id(&mut self) -> usize {
+        self.manager.alloc_data_id()
+    }
+
+    pub fn insert_data_vector(&mut self, data_id: usize, vector: &[u8]) {
+        self.manager.insert_data_vector(data_id, vector);
+    }
+
+    pub fn get_data_vector(&self, data_id: usize) -> &[u8] {
+        self.manager.get_data_vector(data_id)
+    }
+
+    pub fn data_id_of_coded_vector(&self, coded_id: usize) -> Option<usize> {
+        self.manager.data_id_of_coded_vector(coded_id)
+    }
+
+    pub fn set_operator(&mut self, operator: Box<dyn DataOperator>) {
+        self.manager.set_operator(operator);
+    }
+
+    pub fn operator_mut(&mut self) -> Option<&mut dyn DataOperator> {
+        self.manager.operator_mut()
+    }
+
+    pub fn move_operator(&mut self) -> Box<dyn DataOperator> {
+        self.manager.move_operator()
+    }
+
+    pub fn move_new_operations(&mut self) -> Vec<crate::types::Operation> {
+        self.manager.move_new_operations()
+    }
+
+    /// Mark that message slot `msg_id` already holds the systematic source (no copy).
+    pub fn mark_systematic_resident(&mut self, msg_id: usize) -> DecodeStatus {
+        let num_msg = self.manager.num_source();
+        assert!(
+            self.received_msg_vectors.is_some(),
+            "mark_systematic_resident requires systematic (SysDec) mode"
+        );
+        assert!(
+            msg_id < num_msg,
+            "msg_id {msg_id} out of range for num_source={num_msg}"
+        );
+        if self.manager.data_id_of_coded_vector(msg_id).is_none() {
+            self.manager.assign_data_id(msg_id, msg_id);
+        }
+        self.manager.add_coded_vector(msg_id, msg_id);
+        self.feed_after_mapping(msg_id, msg_id, false)
+    }
+
+    /// Register an already-resident payload at `data_id` (no copy).
+    pub fn add_coded_resident(&mut self, coded_id: usize, data_id: usize) -> DecodeStatus {
+        let num_msg = self.manager.num_source();
+        if self.received_msg_vectors.is_some() && coded_id < num_msg {
+            assert_eq!(
+                data_id, coded_id,
+                "systematic add_coded_resident requires data_id == coded_id"
+            );
+            return self.mark_systematic_resident(coded_id);
+        }
+        if let Some(existing) = self.manager.data_id_of_coded_vector(coded_id) {
+            assert_eq!(
+                existing, data_id,
+                "coded_id {coded_id} already mapped to {existing}, cannot remap to {data_id}"
+            );
+        } else {
+            self.manager.assign_data_id(coded_id, data_id);
+        }
+        self.manager.add_coded_vector(coded_id, data_id);
+        self.feed_after_mapping(coded_id, data_id, false)
+    }
+
+    /// GF(2) XOR-combo ingest: `vector` is already the XOR of encoder symbols in `esis`.
+    pub fn add_coded_combo(&mut self, esis: &[usize], vector: &[u8]) -> DecodeStatus {
+        if esis.is_empty() {
+            return self.decode_status();
+        }
+        if esis.len() == 1 {
+            return self.add_coded_vector(esis[0], vector);
+        }
+        let data_id = self.alloc_data_id();
+        self.manager.insert_data_vector(data_id, vector);
+        self.add_coded_combo_ids(esis, data_id)
+    }
+
+    /// XOR-combo with payload already at `data_id`.
+    pub fn add_coded_combo_ids(&mut self, esis: &[usize], data_id: usize) -> DecodeStatus {
+        if esis.is_empty() {
+            return self.decode_status();
+        }
+        if esis.len() == 1 {
+            return self.add_coded_resident(esis[0], data_id);
+        }
+        let sysdec = self.received_msg_vectors.is_some();
+        let num_source = self.manager.num_source();
+        let num_total = self.params.num_total();
+        let (neighbors, used) = {
+            let degree_gen = self.solver.gen_degree_set_mut();
+            crate::core::combo_degree::fold_combo_degree_set(
+                degree_gen, esis, sysdec, num_source, num_total,
+            )
+        };
+        if used == 0 {
+            return self.decode_status();
+        }
+        self.solver
+            .add_coded_with_degree(&mut self.manager, data_id, &neighbors);
+        self.finish_if_decoded()
+    }
+
+    fn feed_after_mapping(
+        &mut self,
+        coded_id: usize,
+        data_id: usize,
+        copy_systematic: bool,
+    ) -> DecodeStatus {
         let num_msg = self.manager.num_source();
         if coded_id < num_msg {
-            // systematic decoding
+            // Systematic: mark received (and copy into the message slot when needed).
+            // Fall through to the solver unless all-K is already complete — same as 2.1.
             if let Some(received_msg_vectors) = self.received_msg_vectors.as_mut() {
-                // copy the coded vector to the message vector
-                //let msg_data_id = manager.data_id_of_message_vector(coded_id);
-                self.manager.copy_to(data_id, coded_id);
-                // check the number of received message vectors
+                if copy_systematic && data_id != coded_id {
+                    self.manager.copy_to(data_id, coded_id);
+                }
                 received_msg_vectors[coded_id] = true;
                 let num_received = received_msg_vectors.iter().filter(|&id| *id).count();
                 if num_received == num_msg {
@@ -167,11 +286,13 @@ impl Decoder {
 
         self.solver
             .add_coded_vector(&mut self.manager, coded_id, data_id);
+        self.finish_if_decoded()
+    }
 
+    fn finish_if_decoded(&mut self) -> DecodeStatus {
         if self.solver.status == DecodeStatus::Decoded {
             if let Some(received_msg_vectors) = self.received_msg_vectors.as_mut() {
                 let gen_degree_set = self.gen_degree_set.as_mut().unwrap();
-                // generate the missing message vectors
                 for (msg_id, received) in received_msg_vectors.iter_mut().enumerate() {
                     if *received {
                         continue;
@@ -186,11 +307,9 @@ impl Decoder {
                     *received = true;
                 }
             } else {
-                // ordinary decoding
                 self.manager.restore_for_ordinary();
             }
         }
-
         self.solver.status
     }
 }

@@ -16,24 +16,22 @@ The engine is data-free by design. Instead of operating on data directly, the en
 - I/O logging (`IoDataOperator` in `fountain_utility`)
 - Network streaming or any custom backend
 
-## What's new in 2.1
+## What's new in 2.2
 
-- `Operation::{EnsureZeroRange, CopyToN, MoveToN}` plus matching `DataManager` / `DataOperator` helpers
-- LDPC `for_each_*` streaming enumerators (Vec adjacency APIs still work)
-- HDPC `mul_binary_streamed` / `mul_binary_words` / `mul_binary_supports`; `mul_data` takes contiguous ID ranges
-- MIT license (from 2.0.2)
+- Id-centric / resident ingest: `alloc_data_id`, `add_coded_resident`, `mark_systematic_resident`, `operator_mut` / `set_operator`, `DataOperator::as_any_mut`
+- Encoder `encode_into` / `encode_repair_into`
+- XOR-combo ingest: `add_coded_combo` / `add_coded_combo_ids`
+- Same 2.1 `SystemSolver` core (belief propagation + inactivation + GE); no profiling APIs in this package
 
 ## Solver
 
 Encoding and decoding use `SystemSolver`: belief propagation, inactivation, and Gaussian elimination over a sparse master-system representation. This is the only solver in the published 2.x crate.
 
-Profiling / timing introspection and staging solver experiments are monorepo development facilities and are **not** part of this published package.
-
 ## Dependency
 
 ```toml
 [dependencies]
-fountain_engine = "2.1.0"
+fountain_engine = "2.2.0"
 ```
 
 ## License

@@ -373,6 +373,20 @@ impl DataManager {
         self.operator = Some(operator);
     }
 
+    /// Borrow the attached operator in place (for concrete attach / view bind).
+    pub fn operator_mut(&mut self) -> Option<&mut dyn DataOperator> {
+        self.operator
+            .as_mut()
+            .map(|op| op.as_mut() as &mut dyn DataOperator)
+    }
+
+    /// Allocate a fresh data-vector ID without zero-initialising or coded-ID mapping.
+    pub fn alloc_data_id(&mut self) -> usize {
+        let data_id = self.next_data_id;
+        self.next_data_id += 1;
+        data_id
+    }
+
     fn save_operation(&mut self, operation: Operation) {
         if let Some(ref mut operator) = self.operator {
             operator.execute(&operation);

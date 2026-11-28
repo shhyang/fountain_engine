@@ -2,6 +2,22 @@
 
 All notable changes to the published `fountain_engine` crate are documented here.
 
+## [2.2.0] - 2026-11-28
+
+### Added
+
+- Id-centric / resident ingest: `alloc_data_id`, `add_coded_resident`,
+  `mark_systematic_resident`, `operator_mut` / `set_operator`, `DataOperator::as_any_mut`.
+- Encoder `encode_into` / `encode_repair_into`.
+- XOR-combo ingest: `add_coded_combo` / `add_coded_combo_ids` via `combo_degree`
+  fold + `SystemSolver::add_coded_with_degree`.
+
+### Notes
+
+- Solver **core** remains the 2.1 SystemSolver cut (no incremental-LU / profiling merge).
+- Breaking vs 2.1 for callers that relied on commented-out Enc/Dec op helpers being
+  absent; `get_operations` / `clear_operations` / `move_*` are public again on Enc/Dec.
+
 ## [2.1.0] - 2026-10-31
 
 ### Added

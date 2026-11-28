@@ -7,5 +7,6 @@ pub mod precode;
 pub mod sparse_equation;
 pub mod system_solver;
 pub mod tanner_graph;
+pub(crate) mod combo_degree;
 
 pub use precode::*;

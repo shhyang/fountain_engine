@@ -269,10 +269,19 @@ impl SystemSolver {
     /// Add one coded vector and advance the BP/GE phases.
     pub fn add_coded_vector(&mut self, manager: &mut DataManager, coded_id: usize, data_id: usize) {
         let degree_set = (self.gen_degree_set)(coded_id);
+        self.add_coded_with_degree(manager, data_id, &degree_set);
+    }
 
+    /// Add one equation with an explicit degree set (xor-combo / custom emit).
+    pub fn add_coded_with_degree(
+        &mut self,
+        manager: &mut DataManager,
+        data_id: usize,
+        degree_set: &[usize],
+    ) {
         let equ_id = self
             .sparse_system
-            .add_lt_coded_vector(manager, data_id, &degree_set);
+            .add_lt_coded_vector(manager, data_id, degree_set);
 
         self.status = match self.phase {
             SolvingPhase::BP => {
@@ -299,6 +308,10 @@ impl SystemSolver {
             }
             SolvingPhase::BS => DecodeStatus::Decoded,
         };
+    }
+
+    pub(crate) fn gen_degree_set_mut(&mut self) -> &mut crate::types::DegreeSetFn {
+        &mut self.gen_degree_set
     }
 }
 

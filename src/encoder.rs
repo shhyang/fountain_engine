@@ -2,11 +2,10 @@
 // Licensed under the MIT License. See LICENSE for details.
 
 use crate::data_manager::DataManager;
-//use crate::types::Operation;
 use crate::core::ordinary_precode_encode;
 use crate::core::system_solver::SystemSolver;
 use crate::traits::{CodeScheme, DataOperator};
-use crate::types::{CodeParams, CodeType, DecodeStatus, DegreeSetFn, SolverType};
+use crate::types::{CodeParams, CodeType, DecodeStatus, DegreeSetFn, Operation, SolverType};
 
 /// *Fountain Code Encoder*
 /// The encoder is used to encode the message vectors with optional precoding.
@@ -170,8 +169,6 @@ impl Encoder {
         }
     }
 
-    // (Commented-out data manager functions; doc above referred to them.)
-    /*
     pub fn get_operations(&self) -> &[Operation] {
         self.manager.get_operations()
     }
@@ -187,14 +184,22 @@ impl Encoder {
     pub fn move_operator(&mut self) -> Box<dyn DataOperator> {
         self.manager.move_operator()
     }
-    */
-    //pub fn set_operator(&mut self, operator: Box<dyn DataOperator>) {
-    //    self.manager.set_operator(operator);
-    //}
+
+    pub fn set_operator(&mut self, operator: Box<dyn DataOperator>) {
+        self.manager.set_operator(operator);
+    }
+
+    pub fn operator_mut(&mut self) -> Option<&mut dyn DataOperator> {
+        self.manager.operator_mut()
+    }
 
     /// Returns a reference to the data vector at the given ID via the data manager.
     pub fn get_data_vector(&self, data_id: usize) -> &[u8] {
         self.manager.get_data_vector(data_id)
+    }
+
+    pub fn get_coded_vector(&self, coded_id: usize) -> Vec<u8> {
+        self.manager.get_coded_vector(coded_id)
     }
 
     /// Generate the next coded vector. This function is supposed to be called after the precoding is done.
@@ -248,6 +253,34 @@ impl Encoder {
         self.manager.encode_coded_vector(coded_id, data_id);
         //dbg!("encode_coded_vector", manager.get_vector(data_id));
         Some(data_id)
+    }
+
+    /// Encodes a symbol directly into `dest`. Returns `false` on length/mode mismatch.
+    pub fn encode_into(&mut self, coded_id: usize, dest: &mut [u8]) -> bool {
+        if let Some(data_id) = self.encode_coded_vector(coded_id) {
+            let src = self.manager.get_data_vector(data_id);
+            if src.len() != dest.len() {
+                return false;
+            }
+            dest.copy_from_slice(src);
+            return true;
+        }
+        false
+    }
+
+    /// Encodes a repair into an existing data id (no ESI mapping). Repair ESIs only.
+    pub fn encode_repair_into(&mut self, coded_id: usize, data_id: usize) -> bool {
+        if coded_id < self.params.num_total() {
+            return false;
+        }
+        self.manager.ensure_zero_one(data_id);
+        let degree_set = (self.gen_degree_set)(coded_id);
+        let data_ids: Vec<usize> = degree_set
+            .iter()
+            .map(|&id| self.manager.data_id_of_variable_vector(id))
+            .collect();
+        self.manager.add_to_vector_owned(data_ids, data_id);
+        true
     }
 }
 

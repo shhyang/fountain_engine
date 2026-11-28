@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE for details.
 
 use crate::types::Operation;
+use std::any::Any;
 
 /// Trait for storing vectors and applying fountain [`Operation`]s.
 ///
@@ -20,6 +21,11 @@ pub trait DataOperator {
     /// Retrieves a reference to the byte vector stored at the given data ID.
     fn get_vector(&self, _data_id: usize) -> &[u8] {
         &[]
+    }
+
+    /// Downcast to a concrete operator (e.g. for `attach_view`). Default: `None`.
+    fn as_any_mut(&mut self) -> Option<&mut dyn Any> {
+        None
     }
 
     /// Executes a single [`Operation`] on the stored vectors.
@@ -138,5 +144,11 @@ pub trait DataOperator {
     /// Informational coded↔data association (no byte work for most backends).
     fn info_coded_vector(&mut self, coded_id: usize, data_id: usize) {
         self.execute(&Operation::InfoCodedVector { coded_id, data_id });
+    }
+
+    /// Remap `src_id` → `target_id` without copying payload. Default: unsupported.
+    fn alias_to(&mut self, src_id: usize, target_id: usize) -> bool {
+        let _ = (src_id, target_id);
+        false
     }
 }
