@@ -2,6 +2,19 @@
 
 All notable changes to the published `fountain_engine` crate are documented here.
 
+## [2.2.1] - 2026-11-28
+
+### Fixed
+
+- `mark_systematic_resident`: feed a scratch alias/copy to the solver so peel
+  `move_to`/`remove` cannot unmap the live message slot. Without this, all-K
+  zero-copy systematic recovery could report `Decoded` while `get_data_vector(0..K)`
+  panicked (`Vector with ID … does not exist`).
+
+### Added
+
+- `DataManager::alias_or_copy_to` (execute-only alias when the operator supports it).
+
 ## [2.2.0] - 2026-11-28
 
 ### Added

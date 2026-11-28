@@ -176,6 +176,11 @@ impl Decoder {
     }
 
     /// Mark that message slot `msg_id` already holds the systematic source (no copy).
+    ///
+    /// The solver may move/remove equation RHS ids during peel. A scratch alias (or
+    /// copy) is fed to the solver so the live message slot stays readable after
+    /// decode — matching the copy-ingest path where payload is inserted at a high
+    /// id and then copied into the message slot.
     pub fn mark_systematic_resident(&mut self, msg_id: usize) -> DecodeStatus {
         let num_msg = self.manager.num_source();
         assert!(
@@ -189,8 +194,11 @@ impl Decoder {
         if self.manager.data_id_of_coded_vector(msg_id).is_none() {
             self.manager.assign_data_id(msg_id, msg_id);
         }
-        self.manager.add_coded_vector(msg_id, msg_id);
-        self.feed_after_mapping(msg_id, msg_id, false)
+        // Keep msg_id stable for take/export; peel mutates solver RHS only.
+        let solver_id = self.manager.alloc_data_id();
+        self.manager.alias_or_copy_to(msg_id, solver_id);
+        self.manager.add_coded_vector(msg_id, solver_id);
+        self.feed_after_mapping(msg_id, solver_id, false)
     }
 
     /// Register an already-resident payload at `data_id` (no copy).
@@ -364,5 +372,131 @@ mod tests {
         let decoder = Decoder::new(&scheme);
         assert!(!decoder.manager.has_padding());
         assert!(decoder.manager.data_id_of_coded_vector(10).is_none());
+    }
+
+    /// Minimal operator with alias support for resident-ingest tests.
+    struct MapOperator {
+        store: std::collections::HashMap<usize, Vec<u8>>,
+        len: usize,
+    }
+
+    impl MapOperator {
+        fn new(len: usize) -> Self {
+            Self {
+                store: std::collections::HashMap::new(),
+                len,
+            }
+        }
+    }
+
+    impl crate::traits::DataOperator for MapOperator {
+        fn insert_vector(&mut self, src: &[u8], data_id: usize) {
+            assert_eq!(src.len(), self.len);
+            self.store.insert(data_id, src.to_vec());
+        }
+
+        fn get_vector(&self, data_id: usize) -> &[u8] {
+            self.store
+                .get(&data_id)
+                .map(|v| v.as_slice())
+                .unwrap_or_else(|| panic!("missing {data_id}"))
+        }
+
+        fn execute(&mut self, operation: &crate::types::Operation) {
+            use crate::types::Operation::*;
+            match operation {
+                EnsureZeroOne { id } => self.ensure_zero_one(*id),
+                EnsureZeroRange { start, end } => {
+                    for id in *start..*end {
+                        self.ensure_zero_one(id);
+                    }
+                }
+                MoveTo { src_id, target_id } => self.move_to(*src_id, *target_id),
+                CopyTo { src_id, target_id } => self.copy_to(*src_id, *target_id),
+                Remove { id } => self.remove(*id),
+                AddToVector { list_id, target_id } => {
+                    self.add_to_vector(list_id, *target_id);
+                }
+                AddOneToVector { src_id, target_id } => {
+                    self.add_one_to_vector(*src_id, *target_id);
+                }
+                InfoCodedVector { .. } => {}
+                other => panic!("unsupported op in MapOperator test stub: {other:?}"),
+            }
+        }
+
+        fn ensure_zero_one(&mut self, id: usize) {
+            self.store.insert(id, vec![0u8; self.len]);
+        }
+
+        fn move_to(&mut self, src_id: usize, target_id: usize) {
+            if src_id == target_id {
+                return;
+            }
+            let v = self.store.remove(&src_id).expect("move src");
+            self.store.insert(target_id, v);
+        }
+
+        fn copy_to(&mut self, src_id: usize, target_id: usize) {
+            if src_id == target_id {
+                return;
+            }
+            let v = self.get_vector(src_id).to_vec();
+            self.store.insert(target_id, v);
+        }
+
+        fn remove(&mut self, id: usize) {
+            self.store.remove(&id);
+        }
+
+        fn add_to_vector(&mut self, list_id: &[usize], target_id: usize) {
+            self.ensure_zero_one(target_id);
+            let mut acc = self.get_vector(target_id).to_vec();
+            for &src in list_id {
+                let s = self.get_vector(src);
+                for (a, b) in acc.iter_mut().zip(s.iter()) {
+                    *a ^= *b;
+                }
+            }
+            self.store.insert(target_id, acc);
+        }
+
+        fn add_one_to_vector(&mut self, src_id: usize, target_id: usize) {
+            self.add_to_vector(&[src_id], target_id);
+        }
+
+        fn alias_to(&mut self, src_id: usize, target_id: usize) -> bool {
+            if src_id == target_id {
+                return true;
+            }
+            let v = self.get_vector(src_id).to_vec();
+            self.store.insert(target_id, v);
+            true
+        }
+    }
+
+    #[test]
+    fn mark_systematic_resident_keeps_message_slot_after_solver_feed() {
+        let scheme = DummySystematic { k: 3 };
+        let mut op = MapOperator::new(4);
+        op.insert_vector(&[1, 0, 0, 0], 0);
+        op.insert_vector(&[0, 1, 0, 0], 1);
+        op.insert_vector(&[0, 0, 1, 0], 2);
+        let mut decoder = Decoder::new_with_operator_execute_only(&scheme, Box::new(op));
+        assert_eq!(
+            decoder.mark_systematic_resident(0),
+            DecodeStatus::NotDecoded
+        );
+        // Peeling may move the solver scratch; message slot 0 must remain.
+        assert_eq!(decoder.get_data_vector(0), &[1, 0, 0, 0]);
+        assert_eq!(
+            decoder.mark_systematic_resident(1),
+            DecodeStatus::NotDecoded
+        );
+        assert_eq!(decoder.get_data_vector(0), &[1, 0, 0, 0]);
+        assert_eq!(decoder.get_data_vector(1), &[0, 1, 0, 0]);
+        assert_eq!(decoder.mark_systematic_resident(2), DecodeStatus::Decoded);
+        assert_eq!(decoder.get_data_vector(0), &[1, 0, 0, 0]);
+        assert_eq!(decoder.get_data_vector(2), &[0, 0, 1, 0]);
     }
 }

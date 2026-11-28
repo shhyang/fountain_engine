@@ -639,6 +639,29 @@ impl DataManager {
         });
     }
 
+    /// Prefer [`DataOperator::alias_to`](crate::traits::DataOperator::alias_to) (zero-copy
+    /// share) when the operator supports it; otherwise [`Self::copy_to`].
+    ///
+    /// When operation recording is enabled, always copies so deferred replay stays
+    /// portable (alias/CoW is execute-only).
+    pub fn alias_or_copy_to(&mut self, src_id: usize, target_id: usize) {
+        if src_id == target_id {
+            return;
+        }
+        if self.record_operations {
+            self.copy_to(src_id, target_id);
+            return;
+        }
+        let aliased = self
+            .operator
+            .as_mut()
+            .map(|op| op.alias_to(src_id, target_id))
+            .unwrap_or(false);
+        if !aliased {
+            self.copy_to(src_id, target_id);
+        }
+    }
+
     /// Copies a vector from `src_id` to `target_id`. No-op if they are equal.
     pub fn copy_to(&mut self, src_id: usize, target_id: usize) {
         if src_id == target_id {
