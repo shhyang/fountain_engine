@@ -74,7 +74,15 @@ impl CodeParams {
     /// Creates new code parameters with pre-inactivation.
     /// - `b` is computed as `k - a`.
     /// - `i` is computed as `b + h`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `a > k` (active count cannot exceed message count).
     pub fn new(k: usize, a: usize, l: usize, h: usize) -> Self {
+        assert!(
+            k >= a,
+            "CodeParams: active count a ({a}) exceeds message count k ({k})"
+        );
         let b = k - a;
         let i = b + h;
         Self { k, a, b, l, h, i }
@@ -321,4 +329,21 @@ pub enum Operation {
         /// Internal data vector identifier.
         data_id: usize,
     },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::CodeParams;
+
+    #[test]
+    fn code_params_accepts_k_ge_a() {
+        let _ = CodeParams::new(8, 8, 4, 0);
+        let _ = CodeParams::new(10, 8, 4, 0);
+    }
+
+    #[test]
+    #[should_panic(expected = "CodeParams: active count a (8) exceeds message count k (7)")]
+    fn code_params_rejects_k_lt_a() {
+        let _ = CodeParams::new(7, 8, 4, 0);
+    }
 }

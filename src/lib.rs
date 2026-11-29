@@ -6,6 +6,8 @@
 //! This library provides the core algorithms, traits, and data structures
 //! for fountain code encoding and decoding, built on the
 //! [`core::system_solver::SystemSolver`] (BP + inactivation + Gaussian elimination) stack.
+//!
+//! **2.3:** `CodeParams::new` asserts `k >= a`. Public encode/decode constructors are unchanged.
 
 /// Finite field arithmetic, linear algebra, and binary vector utilities.
 pub mod algebra;

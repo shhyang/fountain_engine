@@ -12,9 +12,14 @@ Core algorithms for fountain code encoding and decoding.
 
 The engine is data-free by design. Instead of operating on data directly, the encoder and decoder emit a sequence of `Operation` values that a `DataOperator` executes on actual data vectors. This separation enables:
 
-- In-memory operation (`VecDataOperater` in `fountain_utility`)
-- I/O logging (`IoDataOperator` in `fountain_utility`)
+- In-memory operation (`VecDataOperater` in `fountain_operators`)
+- I/O logging (`fountain_utility::io_data_operator::IoDataOperator`)
 - Network streaming or any custom backend
+
+## What's new in 2.3.0
+
+- `CodeParams::new` asserts `k >= a`
+- Package version **2.3.0** (constructor APIs same as 2.2.1)
 
 ## What's new in 2.2
 
@@ -31,7 +36,7 @@ Encoding and decoding use `SystemSolver`: belief propagation, inactivation, and 
 
 ```toml
 [dependencies]
-fountain_engine = "2.2.0"
+fountain_engine = "2.3.0"
 ```
 
 ## License

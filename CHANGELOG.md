@@ -2,6 +2,13 @@
 
 All notable changes to the published `fountain_engine` crate are documented here.
 
+## [2.3.0] - 2026-11-29
+
+### Changed
+
+- `CodeParams::new` panics if `a > k` (active count cannot exceed message count).
+- Package version **2.3.0**. Encode/decode constructor APIs unchanged from 2.2.1.
+
 ## [2.2.1] - 2026-11-28
 
 ### Fixed
